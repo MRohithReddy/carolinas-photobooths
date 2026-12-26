@@ -13,7 +13,7 @@ func assertCORSHeaders(t *testing.T, h http.Header) {
 
 	checks := map[string]string{
 		"Access-Control-Allow-Origin":  "*",
-		"Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+		"Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
 		"Access-Control-Allow-Headers": "Content-Type",
 	}
 	for k, want := range checks {
@@ -47,8 +47,8 @@ func TestCORS_OptionsPreflightAborts(t *testing.T) {
 	assertCORSHeaders(t, w.Header())
 }
 
-func TestCORS_AllowsGetAndPost(t *testing.T) {
-	methods := []string{http.MethodGet, http.MethodPost}
+func TestCORS_AllowsMethods(t *testing.T) {
+	methods := []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete}
 
 	for _, method := range methods {
 		t.Run(method, func(t *testing.T) {

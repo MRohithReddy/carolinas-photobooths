@@ -16,6 +16,8 @@ func main() {
 
 	r.GET("/api/contact", handler.GetContacts)
 	r.POST("/api/contact", handler.CreateContact)
+	r.PUT("/api/contact/:id", handler.UpdateContact)
+	r.DELETE("/api/contact/:id", handler.DeleteContact)
 
 	r.Run(":8080")
 }

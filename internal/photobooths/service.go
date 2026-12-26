@@ -33,3 +33,30 @@ func (s *Service) GetCustomers() []Customer {
 	copy(result, s.customers)
 	return result
 }
+
+func (s *Service) UpdateCustomer(id int, c Customer) (Customer, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for i, existing := range s.customers {
+		if existing.ID == id {
+			c.ID = id
+			s.customers[i] = c
+			return c, true
+		}
+	}
+	return Customer{}, false
+}
+
+func (s *Service) DeleteCustomer(id int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for i, existing := range s.customers {
+		if existing.ID == id {
+			s.customers = append(s.customers[:i], s.customers[i+1:]...)
+			return true
+		}
+	}
+	return false
+}

@@ -17,6 +17,8 @@ func setupTestRouter() *gin.Engine {
 	h := NewHandler(svc)
 	r.GET("/api/contact", h.GetContacts)
 	r.POST("/api/contact", h.CreateContact)
+	r.PUT("/api/contact/:id", h.UpdateContact)
+	r.DELETE("/api/contact/:id", h.DeleteContact)
 	return r
 }
 
@@ -175,5 +177,190 @@ func TestGetContacts_MultipleCustomersInOrder(t *testing.T) {
 	}
 	if list[1].ID != 2 || list[1].Name != "Bob" {
 		t.Errorf("unexpected second customer: %+v", list[1])
+	}
+}
+
+func TestUpdateContact_ValidPayload(t *testing.T) {
+	r := setupTestRouter()
+
+	createReq := httptest.NewRequest(http.MethodPost, "/api/contact", bytes.NewBufferString(`{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`))
+	createReq.Header.Set("Content-Type", "application/json")
+	createW := httptest.NewRecorder()
+	r.ServeHTTP(createW, createReq)
+	if createW.Code != http.StatusCreated {
+		t.Fatalf("setup POST failed with status %d", createW.Code)
+	}
+
+	updateBody := `{"id":999,"name":"Alice Smith","email":"alice.smith@example.com","phone":"555-9999"}`
+	req := httptest.NewRequest(http.MethodPut, "/api/contact/1", bytes.NewBufferString(updateBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d (body: %s)", http.StatusOK, w.Code, w.Body.String())
+	}
+
+	var updated Customer
+	if err := json.Unmarshal(w.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("failed to unmarshal response: %v", err)
+	}
+	if updated.ID != 1 || updated.Name != "Alice Smith" || updated.Email != "alice.smith@example.com" || updated.Phone != "555-9999" {
+		t.Fatalf("unexpected updated customer: %+v", updated)
+	}
+
+	// Verify GET reflects the update.
+	getReq := httptest.NewRequest(http.MethodGet, "/api/contact", nil)
+	getW := httptest.NewRecorder()
+	r.ServeHTTP(getW, getReq)
+	var list []Customer
+	if err := json.Unmarshal(getW.Body.Bytes(), &list); err != nil {
+		t.Fatalf("failed to unmarshal GET response: %v", err)
+	}
+	if len(list) != 1 || list[0] != updated {
+		t.Fatalf("expected [%+v], got %+v", updated, list)
+	}
+}
+
+func TestUpdateContact_InvalidID(t *testing.T) {
+	for _, rawID := range []string{"abc", "0", "-5"} {
+		t.Run(rawID, func(t *testing.T) {
+			r := setupTestRouter()
+
+			body := `{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`
+			req := httptest.NewRequest(http.MethodPut, "/api/contact/"+rawID, bytes.NewBufferString(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("expected status %d, got %d (body: %s)", http.StatusBadRequest, w.Code, w.Body.String())
+			}
+
+			var resp map[string]string
+			if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("expected JSON error response, got %q: %v", w.Body.String(), err)
+			}
+			if resp["error"] == "" {
+				t.Fatalf("expected non-empty error field, got %v", resp)
+			}
+		})
+	}
+}
+
+func TestUpdateContact_ValidationErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "empty body", body: ``},
+		{name: "malformed json", body: `{bad`},
+		{name: "missing name", body: `{"email":"alice@example.com","phone":"555-0101"}`},
+		{name: "invalid email", body: `{"name":"Alice","email":"bad-email","phone":"555-0101"}`},
+		{name: "missing phone", body: `{"name":"Alice","email":"alice@example.com"}`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := setupTestRouter()
+
+			req := httptest.NewRequest(http.MethodPut, "/api/contact/1", bytes.NewBufferString(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("expected status %d, got %d (body: %s)", http.StatusBadRequest, w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestUpdateContact_NotFound(t *testing.T) {
+	r := setupTestRouter()
+
+	body := `{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`
+	req := httptest.NewRequest(http.MethodPut, "/api/contact/42", bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected status %d, got %d (body: %s)", http.StatusNotFound, w.Code, w.Body.String())
+	}
+
+	var resp map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("expected JSON error response, got %q: %v", w.Body.String(), err)
+	}
+	if resp["error"] == "" {
+		t.Fatalf("expected non-empty error field, got %v", resp)
+	}
+}
+
+func TestDeleteContact_Existing(t *testing.T) {
+	r := setupTestRouter()
+
+	createReq := httptest.NewRequest(http.MethodPost, "/api/contact", bytes.NewBufferString(`{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`))
+	createReq.Header.Set("Content-Type", "application/json")
+	createW := httptest.NewRecorder()
+	r.ServeHTTP(createW, createReq)
+	if createW.Code != http.StatusCreated {
+		t.Fatalf("setup POST failed with status %d", createW.Code)
+	}
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/contact/1", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("expected status %d, got %d", http.StatusNoContent, w.Code)
+	}
+	if w.Body.Len() != 0 {
+		t.Fatalf("expected empty body, got %q", w.Body.String())
+	}
+
+	// Verify GET returns empty array after delete.
+	getReq := httptest.NewRequest(http.MethodGet, "/api/contact", nil)
+	getW := httptest.NewRecorder()
+	r.ServeHTTP(getW, getReq)
+	if got := getW.Body.String(); got != "[]" {
+		t.Fatalf("expected body %q, got %q", "[]", got)
+	}
+}
+
+func TestDeleteContact_InvalidID(t *testing.T) {
+	for _, rawID := range []string{"abc", "0", "-1"} {
+		t.Run(rawID, func(t *testing.T) {
+			r := setupTestRouter()
+
+			req := httptest.NewRequest(http.MethodDelete, "/api/contact/"+rawID, nil)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("expected status %d, got %d (body: %s)", http.StatusBadRequest, w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestDeleteContact_NotFound(t *testing.T) {
+	r := setupTestRouter()
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/contact/42", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected status %d, got %d (body: %s)", http.StatusNotFound, w.Code, w.Body.String())
+	}
+
+	var resp map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("expected JSON error response, got %q: %v", w.Body.String(), err)
+	}
+	if resp["error"] == "" {
+		t.Fatalf("expected non-empty error field, got %v", resp)
 	}
 }

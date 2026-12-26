@@ -2,6 +2,7 @@ package photobooths
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 )
@@ -27,4 +28,48 @@ func (h *Handler) CreateContact(c *gin.Context) {
 
 func (h *Handler) GetContacts(c *gin.Context) {
 	c.JSON(http.StatusOK, h.service.GetCustomers())
+}
+
+func (h *Handler) UpdateContact(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+
+	var input Customer
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Please provide a valid name, email, and phone number."})
+		return
+	}
+
+	updated, found := h.service.UpdateCustomer(id, input)
+	if !found {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Customer not found."})
+		return
+	}
+
+	c.JSON(http.StatusOK, updated)
+}
+
+func (h *Handler) DeleteContact(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+
+	if !h.service.DeleteCustomer(id) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Customer not found."})
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
+
+func parseID(c *gin.Context) (int, bool) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid customer ID."})
+		return 0, false
+	}
+	return id, true
 }
