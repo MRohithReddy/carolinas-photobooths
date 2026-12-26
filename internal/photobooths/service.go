@@ -1,6 +1,16 @@
 package photobooths
 
-import "sync"
+import (
+	"errors"
+	"strings"
+	"sync"
+)
+
+var (
+	ErrNotFound       = errors.New("customer not found")
+	ErrDuplicateEmail = errors.New("email already exists")
+	ErrDuplicatePhone = errors.New("phone number already exists")
+)
 
 type Service struct {
 	mu        sync.Mutex
@@ -15,14 +25,18 @@ func NewService() *Service {
 	}
 }
 
-func (s *Service) CreateCustomer(c Customer) Customer {
+func (s *Service) CreateCustomer(c Customer) (Customer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if err := checkDuplicate(s.customers, 0, c); err != nil {
+		return Customer{}, err
+	}
 
 	c.ID = s.nextID
 	s.nextID++
 	s.customers = append(s.customers, c)
-	return c
+	return c, nil
 }
 
 func (s *Service) GetCustomers() []Customer {
@@ -34,18 +48,28 @@ func (s *Service) GetCustomers() []Customer {
 	return result
 }
 
-func (s *Service) UpdateCustomer(id int, c Customer) (Customer, bool) {
+func (s *Service) UpdateCustomer(id int, c Customer) (Customer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	idx := -1
 	for i, existing := range s.customers {
 		if existing.ID == id {
-			c.ID = id
-			s.customers[i] = c
-			return c, true
+			idx = i
+			break
 		}
 	}
-	return Customer{}, false
+	if idx == -1 {
+		return Customer{}, ErrNotFound
+	}
+
+	if err := checkDuplicate(s.customers, id, c); err != nil {
+		return Customer{}, err
+	}
+
+	c.ID = id
+	s.customers[idx] = c
+	return c, nil
 }
 
 func (s *Service) DeleteCustomer(id int) bool {
@@ -59,4 +83,19 @@ func (s *Service) DeleteCustomer(id int) bool {
 		}
 	}
 	return false
+}
+
+func checkDuplicate(customers []Customer, excludeID int, c Customer) error {
+	for _, existing := range customers {
+		if existing.ID == excludeID {
+			continue
+		}
+		if strings.EqualFold(existing.Email, c.Email) {
+			return ErrDuplicateEmail
+		}
+		if existing.Phone == c.Phone {
+			return ErrDuplicatePhone
+		}
+	}
+	return nil
 }

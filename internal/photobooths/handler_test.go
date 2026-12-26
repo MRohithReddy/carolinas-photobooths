@@ -101,6 +101,57 @@ func TestCreateContact_OverwritesClientID(t *testing.T) {
 	}
 }
 
+func TestCreateContact_DuplicateEmailOrPhoneReturnsConflict(t *testing.T) {
+	r := setupTestRouter()
+
+	initial := `{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/contact", bytes.NewBufferString(initial))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("setup POST failed with status %d", w.Code)
+	}
+
+	tests := []struct {
+		name      string
+		body      string
+		wantError string
+	}{
+		{
+			name:      "duplicate email",
+			body:      `{"name":"Bob","email":"ALICE@EXAMPLE.COM","phone":"555-0102"}`,
+			wantError: ErrDuplicateEmail.Error(),
+		},
+		{
+			name:      "duplicate phone",
+			body:      `{"name":"Bob","email":"bob@example.com","phone":"555-0101"}`,
+			wantError: ErrDuplicatePhone.Error(),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dupReq := httptest.NewRequest(http.MethodPost, "/api/contact", bytes.NewBufferString(tc.body))
+			dupReq.Header.Set("Content-Type", "application/json")
+			dupW := httptest.NewRecorder()
+			r.ServeHTTP(dupW, dupReq)
+
+			if dupW.Code != http.StatusConflict {
+				t.Fatalf("expected status %d, got %d (body: %s)", http.StatusConflict, dupW.Code, dupW.Body.String())
+			}
+
+			var resp map[string]string
+			if err := json.Unmarshal(dupW.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("expected JSON error response, got %q: %v", dupW.Body.String(), err)
+			}
+			if resp["error"] != tc.wantError {
+				t.Fatalf("expected error %q, got %q", tc.wantError, resp["error"])
+			}
+		})
+	}
+}
+
 func TestCreateContact_ValidationErrors(t *testing.T) {
 	tests := []struct {
 		name string
@@ -295,6 +346,82 @@ func TestUpdateContact_NotFound(t *testing.T) {
 	}
 	if resp["error"] == "" {
 		t.Fatalf("expected non-empty error field, got %v", resp)
+	}
+}
+
+func TestUpdateContact_DuplicateEmailOrPhoneReturnsConflict(t *testing.T) {
+	r := setupTestRouter()
+
+	for _, payload := range []string{
+		`{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`,
+		`{"name":"Bob","email":"bob@example.com","phone":"555-0102"}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/contact", bytes.NewBufferString(payload))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("setup POST failed with status %d", w.Code)
+		}
+	}
+
+	tests := []struct {
+		name      string
+		body      string
+		wantError string
+	}{
+		{
+			name:      "duplicate email",
+			body:      `{"name":"Bob","email":"alice@example.com","phone":"555-0102"}`,
+			wantError: ErrDuplicateEmail.Error(),
+		},
+		{
+			name:      "duplicate phone",
+			body:      `{"name":"Bob","email":"bob@example.com","phone":"555-0101"}`,
+			wantError: ErrDuplicatePhone.Error(),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPut, "/api/contact/2", bytes.NewBufferString(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			if w.Code != http.StatusConflict {
+				t.Fatalf("expected status %d, got %d (body: %s)", http.StatusConflict, w.Code, w.Body.String())
+			}
+
+			var resp map[string]string
+			if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("expected JSON error response, got %q: %v", w.Body.String(), err)
+			}
+			if resp["error"] != tc.wantError {
+				t.Fatalf("expected error %q, got %q", tc.wantError, resp["error"])
+			}
+		})
+	}
+}
+
+func TestUpdateContact_KeepingOwnEmailAndPhoneSucceeds(t *testing.T) {
+	r := setupTestRouter()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/contact", bytes.NewBufferString(`{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("setup POST failed with status %d", w.Code)
+	}
+
+	putReq := httptest.NewRequest(http.MethodPut, "/api/contact/1", bytes.NewBufferString(`{"name":"Alice Updated","email":"ALICE@EXAMPLE.COM","phone":"555-0101"}`))
+	putReq.Header.Set("Content-Type", "application/json")
+	putW := httptest.NewRecorder()
+	r.ServeHTTP(putW, putReq)
+
+	if putW.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d (body: %s)", http.StatusOK, putW.Code, putW.Body.String())
 	}
 }
 

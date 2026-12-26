@@ -1,6 +1,7 @@
 package photobooths
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -22,7 +23,12 @@ func (h *Handler) CreateContact(c *gin.Context) {
 		return
 	}
 
-	customer := h.service.CreateCustomer(input)
+	customer, err := h.service.CreateCustomer(input)
+	if err != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
+
 	c.JSON(http.StatusCreated, customer)
 }
 
@@ -42,9 +48,13 @@ func (h *Handler) UpdateContact(c *gin.Context) {
 		return
 	}
 
-	updated, found := h.service.UpdateCustomer(id, input)
-	if !found {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Customer not found."})
+	updated, err := h.service.UpdateCustomer(id, input)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Customer not found."})
+			return
+		}
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
 	}
 
