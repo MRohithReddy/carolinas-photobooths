@@ -1,8 +1,21 @@
 package main
 
-import gin "github.com/gin-gonic/gin"
+import (
+	"github.com/gin-gonic/gin"
+
+	"github.com/MRohithReddy/carolinas-photobooths/internal/middleware"
+	"github.com/MRohithReddy/carolinas-photobooths/internal/photobooths"
+)
 
 func main() {
 	r := gin.Default()
-	r.Run()
+	r.Use(middleware.CORS())
+
+	svc := photobooths.NewService()
+	handler := photobooths.NewHandler(svc)
+
+	r.StaticFile("/contact", "web/contact.html")
+	r.POST("/api/contact", handler.CreateContact)
+
+	r.Run(":8080")
 }
