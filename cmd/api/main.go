@@ -14,7 +14,7 @@ func main() {
 	svc := photobooths.NewService()
 	handler := photobooths.NewHandler(svc)
 
-	r.StaticFile("/contact", "web/contact.html")
+	r.GET("/api/contact", handler.GetContacts)
 	r.POST("/api/contact", handler.CreateContact)
 
 	r.Run(":8080")

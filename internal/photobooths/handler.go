@@ -24,3 +24,7 @@ func (h *Handler) CreateContact(c *gin.Context) {
 	customer := h.service.CreateCustomer(input)
 	c.JSON(http.StatusCreated, customer)
 }
+
+func (h *Handler) GetContacts(c *gin.Context) {
+	c.JSON(http.StatusOK, h.service.GetCustomers())
+}

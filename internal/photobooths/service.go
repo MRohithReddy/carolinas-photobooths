@@ -10,7 +10,8 @@ type Service struct {
 
 func NewService() *Service {
 	return &Service{
-		nextID: 1,
+		nextID:    1,
+		customers: []Customer{},
 	}
 }
 
@@ -22,4 +23,13 @@ func (s *Service) CreateCustomer(c Customer) Customer {
 	s.nextID++
 	s.customers = append(s.customers, c)
 	return c
+}
+
+func (s *Service) GetCustomers() []Customer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	result := make([]Customer, len(s.customers))
+	copy(result, s.customers)
+	return result
 }
