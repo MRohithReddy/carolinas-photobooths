@@ -1,5 +1,9 @@
 .git
 .gitignore
-Dockerfile
 .dockerignore
-*_test.go
+**/Dockerfile
+**/*_test.go
+**/node_modules
+**/dist
+**/.env
+**/.env.local

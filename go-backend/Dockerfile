@@ -2,10 +2,10 @@ FROM golang:1.26-alpine AS builder
 
 WORKDIR /app
 
-COPY go.mod go.sum ./
+COPY go-backend/go.mod go-backend/go.sum ./
 RUN go mod download
 
-COPY . .
+COPY go-backend/ .
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/server ./cmd/api
 
 FROM alpine:latest
