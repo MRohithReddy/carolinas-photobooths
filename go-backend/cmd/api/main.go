@@ -39,8 +39,13 @@ func main() {
 
 	handler := photobooths.NewHandler(svc)
 
+	allowedOrigins := middleware.ParseAllowedOrigins(os.Getenv("ALLOWED_ORIGINS"))
+	if len(allowedOrigins) == 0 {
+		log.Println("warning: ALLOWED_ORIGINS is not set; cross-origin requests will be rejected")
+	}
+
 	r := gin.Default()
-	r.Use(middleware.CORS())
+	r.Use(middleware.CORS(allowedOrigins))
 
 	r.GET("/api/contact", handler.GetContacts)
 	r.POST("/api/contact", handler.CreateContact)

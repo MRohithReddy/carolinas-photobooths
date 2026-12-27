@@ -21,6 +21,7 @@ services:
       dockerfile: go-backend/Dockerfile
     environment:
       DATABASE_URL: postgres://photobooth:photobooth@db:5432/photobooths?sslmode=disable
+      ALLOWED_ORIGINS: http://localhost:5173
     ports:
       - "8080:8080"
     depends_on:
