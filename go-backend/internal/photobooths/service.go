@@ -1,9 +1,18 @@
 package photobooths
 
 import (
+	"context"
 	"errors"
-	"strings"
-	"sync"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const (
+	uniqueViolationCode = "23505"
+	emailConstraintName = "customers_email_lower_idx"
+	phoneConstraintName = "customers_phone_idx"
 )
 
 var (
@@ -12,90 +21,113 @@ var (
 	ErrDuplicatePhone = errors.New("phone number already exists")
 )
 
+type CustomerService interface {
+	CreateCustomer(ctx context.Context, c Customer) (Customer, error)
+	GetCustomers(ctx context.Context) ([]Customer, error)
+	UpdateCustomer(ctx context.Context, id int, c Customer) (Customer, error)
+	DeleteCustomer(ctx context.Context, id int) error
+}
+
 type Service struct {
-	mu        sync.Mutex
-	nextID    int
-	customers []Customer
+	pool *pgxpool.Pool
 }
 
-func NewService() *Service {
-	return &Service{
-		nextID:    1,
-		customers: []Customer{},
+func NewService(pool *pgxpool.Pool) *Service {
+	return &Service{pool: pool}
+}
+
+func (s *Service) EnsureSchema(ctx context.Context) error {
+	const schema = `
+CREATE TABLE IF NOT EXISTS customers (
+	id    SERIAL PRIMARY KEY,
+	name  TEXT NOT NULL,
+	email TEXT NOT NULL,
+	phone TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS customers_email_lower_idx ON customers (LOWER(email));
+CREATE UNIQUE INDEX IF NOT EXISTS customers_phone_idx ON customers (phone);
+`
+	_, err := s.pool.Exec(ctx, schema)
+	return err
+}
+
+func (s *Service) CreateCustomer(ctx context.Context, c Customer) (Customer, error) {
+	const query = `
+INSERT INTO customers (name, email, phone)
+VALUES ($1, $2, $3)
+RETURNING id, name, email, phone
+`
+	var created Customer
+	err := s.pool.QueryRow(ctx, query, c.Name, c.Email, c.Phone).
+		Scan(&created.ID, &created.Name, &created.Email, &created.Phone)
+	if err != nil {
+		return Customer{}, mapPGError(err)
 	}
+	return created, nil
 }
 
-func (s *Service) CreateCustomer(c Customer) (Customer, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if err := checkDuplicate(s.customers, 0, c); err != nil {
-		return Customer{}, err
+func (s *Service) GetCustomers(ctx context.Context) ([]Customer, error) {
+	const query = `SELECT id, name, email, phone FROM customers ORDER BY id`
+	rows, err := s.pool.Query(ctx, query)
+	if err != nil {
+		return nil, err
 	}
+	defer rows.Close()
 
-	c.ID = s.nextID
-	s.nextID++
-	s.customers = append(s.customers, c)
-	return c, nil
-}
-
-func (s *Service) GetCustomers() []Customer {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	result := make([]Customer, len(s.customers))
-	copy(result, s.customers)
-	return result
-}
-
-func (s *Service) UpdateCustomer(id int, c Customer) (Customer, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	idx := -1
-	for i, existing := range s.customers {
-		if existing.ID == id {
-			idx = i
-			break
+	customers := []Customer{}
+	for rows.Next() {
+		var c Customer
+		if err := rows.Scan(&c.ID, &c.Name, &c.Email, &c.Phone); err != nil {
+			return nil, err
 		}
+		customers = append(customers, c)
 	}
-	if idx == -1 {
-		return Customer{}, ErrNotFound
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
-
-	if err := checkDuplicate(s.customers, id, c); err != nil {
-		return Customer{}, err
-	}
-
-	c.ID = id
-	s.customers[idx] = c
-	return c, nil
+	return customers, nil
 }
 
-func (s *Service) DeleteCustomer(id int) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	for i, existing := range s.customers {
-		if existing.ID == id {
-			s.customers = append(s.customers[:i], s.customers[i+1:]...)
-			return true
+func (s *Service) UpdateCustomer(ctx context.Context, id int, c Customer) (Customer, error) {
+	const query = `
+UPDATE customers
+SET name = $1, email = $2, phone = $3
+WHERE id = $4
+RETURNING id, name, email, phone
+`
+	var updated Customer
+	err := s.pool.QueryRow(ctx, query, c.Name, c.Email, c.Phone, id).
+		Scan(&updated.ID, &updated.Name, &updated.Email, &updated.Phone)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Customer{}, ErrNotFound
 		}
+		return Customer{}, mapPGError(err)
 	}
-	return false
+	return updated, nil
 }
 
-func checkDuplicate(customers []Customer, excludeID int, c Customer) error {
-	for _, existing := range customers {
-		if existing.ID == excludeID {
-			continue
-		}
-		if strings.EqualFold(existing.Email, c.Email) {
+func (s *Service) DeleteCustomer(ctx context.Context, id int) error {
+	const query = `DELETE FROM customers WHERE id = $1`
+	tag, err := s.pool.Exec(ctx, query, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func mapPGError(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolationCode {
+		switch pgErr.ConstraintName {
+		case emailConstraintName:
 			return ErrDuplicateEmail
-		}
-		if existing.Phone == c.Phone {
+		case phoneConstraintName:
 			return ErrDuplicatePhone
 		}
 	}
-	return nil
+	return err
 }

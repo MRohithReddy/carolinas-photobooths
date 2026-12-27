@@ -2,28 +2,114 @@ package photobooths
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 )
 
-func setupTestRouter() *gin.Engine {
+type fakeService struct {
+	nextID    int
+	customers []Customer
+	err       error
+}
+
+func newFakeService() *fakeService {
+	return &fakeService{
+		nextID:    1,
+		customers: []Customer{},
+	}
+}
+
+func (f *fakeService) CreateCustomer(_ context.Context, c Customer) (Customer, error) {
+	if f.err != nil {
+		return Customer{}, f.err
+	}
+	for _, existing := range f.customers {
+		if strings.EqualFold(existing.Email, c.Email) {
+			return Customer{}, ErrDuplicateEmail
+		}
+		if existing.Phone == c.Phone {
+			return Customer{}, ErrDuplicatePhone
+		}
+	}
+	c.ID = f.nextID
+	f.nextID++
+	f.customers = append(f.customers, c)
+	return c, nil
+}
+
+func (f *fakeService) GetCustomers(_ context.Context) ([]Customer, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := make([]Customer, len(f.customers))
+	copy(out, f.customers)
+	return out, nil
+}
+
+func (f *fakeService) UpdateCustomer(_ context.Context, id int, c Customer) (Customer, error) {
+	if f.err != nil {
+		return Customer{}, f.err
+	}
+	idx := -1
+	for i, existing := range f.customers {
+		if existing.ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx == -1 {
+		return Customer{}, ErrNotFound
+	}
+	for _, existing := range f.customers {
+		if existing.ID == id {
+			continue
+		}
+		if strings.EqualFold(existing.Email, c.Email) {
+			return Customer{}, ErrDuplicateEmail
+		}
+		if existing.Phone == c.Phone {
+			return Customer{}, ErrDuplicatePhone
+		}
+	}
+	c.ID = id
+	f.customers[idx] = c
+	return c, nil
+}
+
+func (f *fakeService) DeleteCustomer(_ context.Context, id int) error {
+	if f.err != nil {
+		return f.err
+	}
+	for i, existing := range f.customers {
+		if existing.ID == id {
+			f.customers = append(f.customers[:i], f.customers[i+1:]...)
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func setupTestRouter() (*gin.Engine, *fakeService) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	svc := NewService()
+	svc := newFakeService()
 	h := NewHandler(svc)
 	r.GET("/api/contact", h.GetContacts)
 	r.POST("/api/contact", h.CreateContact)
 	r.PUT("/api/contact/:id", h.UpdateContact)
 	r.DELETE("/api/contact/:id", h.DeleteContact)
-	return r
+	return r, svc
 }
 
 func TestGetContacts_EmptyReturnsJSONArray(t *testing.T) {
-	r := setupTestRouter()
+	r, _ := setupTestRouter()
 
 	req := httptest.NewRequest(http.MethodGet, "/api/contact", nil)
 	w := httptest.NewRecorder()
@@ -38,7 +124,7 @@ func TestGetContacts_EmptyReturnsJSONArray(t *testing.T) {
 }
 
 func TestCreateContact_ValidPayload(t *testing.T) {
-	r := setupTestRouter()
+	r, _ := setupTestRouter()
 
 	body := `{"name":"Jane Doe","email":"jane@example.com","phone":"555-123-4567"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/contact", bytes.NewBufferString(body))
@@ -61,7 +147,6 @@ func TestCreateContact_ValidPayload(t *testing.T) {
 		t.Errorf("unexpected customer: %+v", created)
 	}
 
-	// Verify it appears in GET /api/contact.
 	getReq := httptest.NewRequest(http.MethodGet, "/api/contact", nil)
 	getW := httptest.NewRecorder()
 	r.ServeHTTP(getW, getReq)
@@ -80,7 +165,7 @@ func TestCreateContact_ValidPayload(t *testing.T) {
 }
 
 func TestCreateContact_OverwritesClientID(t *testing.T) {
-	r := setupTestRouter()
+	r, _ := setupTestRouter()
 
 	body := `{"id":42,"name":"Jane Doe","email":"jane@example.com","phone":"555-123-4567"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/contact", bytes.NewBufferString(body))
@@ -102,7 +187,7 @@ func TestCreateContact_OverwritesClientID(t *testing.T) {
 }
 
 func TestCreateContact_DuplicateEmailOrPhoneReturnsConflict(t *testing.T) {
-	r := setupTestRouter()
+	r, _ := setupTestRouter()
 
 	initial := `{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/contact", bytes.NewBufferString(initial))
@@ -169,7 +254,7 @@ func TestCreateContact_ValidationErrors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			r := setupTestRouter()
+			r, _ := setupTestRouter()
 
 			req := httptest.NewRequest(http.MethodPost, "/api/contact", bytes.NewBufferString(tc.body))
 			req.Header.Set("Content-Type", "application/json")
@@ -192,7 +277,7 @@ func TestCreateContact_ValidationErrors(t *testing.T) {
 }
 
 func TestGetContacts_MultipleCustomersInOrder(t *testing.T) {
-	r := setupTestRouter()
+	r, _ := setupTestRouter()
 
 	payloads := []string{
 		`{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`,
@@ -232,7 +317,7 @@ func TestGetContacts_MultipleCustomersInOrder(t *testing.T) {
 }
 
 func TestUpdateContact_ValidPayload(t *testing.T) {
-	r := setupTestRouter()
+	r, _ := setupTestRouter()
 
 	createReq := httptest.NewRequest(http.MethodPost, "/api/contact", bytes.NewBufferString(`{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`))
 	createReq.Header.Set("Content-Type", "application/json")
@@ -260,7 +345,6 @@ func TestUpdateContact_ValidPayload(t *testing.T) {
 		t.Fatalf("unexpected updated customer: %+v", updated)
 	}
 
-	// Verify GET reflects the update.
 	getReq := httptest.NewRequest(http.MethodGet, "/api/contact", nil)
 	getW := httptest.NewRecorder()
 	r.ServeHTTP(getW, getReq)
@@ -276,7 +360,7 @@ func TestUpdateContact_ValidPayload(t *testing.T) {
 func TestUpdateContact_InvalidID(t *testing.T) {
 	for _, rawID := range []string{"abc", "0", "-5"} {
 		t.Run(rawID, func(t *testing.T) {
-			r := setupTestRouter()
+			r, _ := setupTestRouter()
 
 			body := `{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`
 			req := httptest.NewRequest(http.MethodPut, "/api/contact/"+rawID, bytes.NewBufferString(body))
@@ -313,7 +397,7 @@ func TestUpdateContact_ValidationErrors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			r := setupTestRouter()
+			r, _ := setupTestRouter()
 
 			req := httptest.NewRequest(http.MethodPut, "/api/contact/1", bytes.NewBufferString(tc.body))
 			req.Header.Set("Content-Type", "application/json")
@@ -328,7 +412,7 @@ func TestUpdateContact_ValidationErrors(t *testing.T) {
 }
 
 func TestUpdateContact_NotFound(t *testing.T) {
-	r := setupTestRouter()
+	r, _ := setupTestRouter()
 
 	body := `{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/contact/42", bytes.NewBufferString(body))
@@ -350,7 +434,7 @@ func TestUpdateContact_NotFound(t *testing.T) {
 }
 
 func TestUpdateContact_DuplicateEmailOrPhoneReturnsConflict(t *testing.T) {
-	r := setupTestRouter()
+	r, _ := setupTestRouter()
 
 	for _, payload := range []string{
 		`{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`,
@@ -405,7 +489,7 @@ func TestUpdateContact_DuplicateEmailOrPhoneReturnsConflict(t *testing.T) {
 }
 
 func TestUpdateContact_KeepingOwnEmailAndPhoneSucceeds(t *testing.T) {
-	r := setupTestRouter()
+	r, _ := setupTestRouter()
 
 	req := httptest.NewRequest(http.MethodPost, "/api/contact", bytes.NewBufferString(`{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -426,7 +510,7 @@ func TestUpdateContact_KeepingOwnEmailAndPhoneSucceeds(t *testing.T) {
 }
 
 func TestDeleteContact_Existing(t *testing.T) {
-	r := setupTestRouter()
+	r, _ := setupTestRouter()
 
 	createReq := httptest.NewRequest(http.MethodPost, "/api/contact", bytes.NewBufferString(`{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`))
 	createReq.Header.Set("Content-Type", "application/json")
@@ -447,7 +531,6 @@ func TestDeleteContact_Existing(t *testing.T) {
 		t.Fatalf("expected empty body, got %q", w.Body.String())
 	}
 
-	// Verify GET returns empty array after delete.
 	getReq := httptest.NewRequest(http.MethodGet, "/api/contact", nil)
 	getW := httptest.NewRecorder()
 	r.ServeHTTP(getW, getReq)
@@ -459,7 +542,7 @@ func TestDeleteContact_Existing(t *testing.T) {
 func TestDeleteContact_InvalidID(t *testing.T) {
 	for _, rawID := range []string{"abc", "0", "-1"} {
 		t.Run(rawID, func(t *testing.T) {
-			r := setupTestRouter()
+			r, _ := setupTestRouter()
 
 			req := httptest.NewRequest(http.MethodDelete, "/api/contact/"+rawID, nil)
 			w := httptest.NewRecorder()
@@ -473,7 +556,7 @@ func TestDeleteContact_InvalidID(t *testing.T) {
 }
 
 func TestDeleteContact_NotFound(t *testing.T) {
-	r := setupTestRouter()
+	r, _ := setupTestRouter()
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/contact/42", nil)
 	w := httptest.NewRecorder()
@@ -489,5 +572,44 @@ func TestDeleteContact_NotFound(t *testing.T) {
 	}
 	if resp["error"] == "" {
 		t.Fatalf("expected non-empty error field, got %v", resp)
+	}
+}
+
+func TestHandlers_InternalServerError(t *testing.T) {
+	validBody := `{"name":"Alice","email":"alice@example.com","phone":"555-0101"}`
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{name: "GET", method: http.MethodGet, path: "/api/contact"},
+		{name: "POST", method: http.MethodPost, path: "/api/contact", body: validBody},
+		{name: "PUT", method: http.MethodPut, path: "/api/contact/1", body: validBody},
+		{name: "DELETE", method: http.MethodDelete, path: "/api/contact/1"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r, svc := setupTestRouter()
+			svc.err = errors.New("db down")
+
+			var bodyReader *bytes.Buffer
+			if tc.body != "" {
+				bodyReader = bytes.NewBufferString(tc.body)
+			} else {
+				bodyReader = &bytes.Buffer{}
+			}
+			req := httptest.NewRequest(tc.method, tc.path, bodyReader)
+			if tc.body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			if w.Code != http.StatusInternalServerError {
+				t.Fatalf("expected status %d, got %d (body: %s)", http.StatusInternalServerError, w.Code, w.Body.String())
+			}
+		})
 	}
 }

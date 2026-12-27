@@ -9,10 +9,10 @@ import (
 )
 
 type Handler struct {
-	service *Service
+	service CustomerService
 }
 
-func NewHandler(service *Service) *Handler {
+func NewHandler(service CustomerService) *Handler {
 	return &Handler{service: service}
 }
 
@@ -23,9 +23,9 @@ func (h *Handler) CreateContact(c *gin.Context) {
 		return
 	}
 
-	customer, err := h.service.CreateCustomer(input)
+	customer, err := h.service.CreateCustomer(c.Request.Context(), input)
 	if err != nil {
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		respondServiceError(c, err)
 		return
 	}
 
@@ -33,7 +33,12 @@ func (h *Handler) CreateContact(c *gin.Context) {
 }
 
 func (h *Handler) GetContacts(c *gin.Context) {
-	c.JSON(http.StatusOK, h.service.GetCustomers())
+	customers, err := h.service.GetCustomers(c.Request.Context())
+	if err != nil {
+		respondServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, customers)
 }
 
 func (h *Handler) UpdateContact(c *gin.Context) {
@@ -48,13 +53,9 @@ func (h *Handler) UpdateContact(c *gin.Context) {
 		return
 	}
 
-	updated, err := h.service.UpdateCustomer(id, input)
+	updated, err := h.service.UpdateCustomer(c.Request.Context(), id, input)
 	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Customer not found."})
-			return
-		}
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		respondServiceError(c, err)
 		return
 	}
 
@@ -67,12 +68,23 @@ func (h *Handler) DeleteContact(c *gin.Context) {
 		return
 	}
 
-	if !h.service.DeleteCustomer(id) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Customer not found."})
+	if err := h.service.DeleteCustomer(c.Request.Context(), id); err != nil {
+		respondServiceError(c, err)
 		return
 	}
 
 	c.Status(http.StatusNoContent)
+}
+
+func respondServiceError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, ErrNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "Customer not found."})
+	case errors.Is(err, ErrDuplicateEmail), errors.Is(err, ErrDuplicatePhone):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal server error."})
+	}
 }
 
 func parseID(c *gin.Context) (int, bool) {
