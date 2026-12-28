@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"net/http"
 	"os"
 	"time"
 
@@ -19,7 +20,7 @@ func main() {
 		log.Fatal("DATABASE_URL is required (e.g. postgres://photobooth:photobooth@localhost:5432/photobooths?sslmode=disable)")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
 	pool, err := pgxpool.New(ctx, databaseURL)
@@ -46,6 +47,16 @@ func main() {
 
 	r := gin.Default()
 	r.Use(middleware.CORS(allowedOrigins))
+
+	r.GET("/health", func(c *gin.Context) {
+		pingCtx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+		defer cancel()
+		if err := pool.Ping(pingCtx); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unhealthy"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
 
 	r.GET("/api/contact", handler.GetContacts)
 	r.POST("/api/contact", handler.CreateContact)
