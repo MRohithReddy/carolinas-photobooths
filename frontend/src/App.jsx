@@ -65,9 +65,27 @@ function App() {
 
   return (
     <main className="page">
+      <div className="glow glow-warm" aria-hidden="true" />
+      <div className="glow glow-cool" aria-hidden="true" />
+
       <section className="card" aria-labelledby="contact-heading">
         <header className="header">
-          <p className="eyebrow">Carolinas Photobooths</p>
+          <div className="brand-row">
+            <svg
+              className="brand-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+              <circle cx="12" cy="13" r="3" />
+            </svg>
+            <p className="eyebrow">Carolinas Photobooths</p>
+          </div>
           <h1 id="contact-heading" className="title">
             Get in touch
           </h1>
@@ -129,9 +147,24 @@ function App() {
           )}
 
           <button className="submit" type="submit" disabled={submitting}>
-            {submitting ? "Sending…" : "Submit"}
+            {submitting ? (
+              <>
+                <span className="spinner" aria-hidden="true" />
+                Sending…
+              </>
+            ) : (
+              "Request Availability"
+            )}
           </button>
         </form>
+
+        <footer className="card-footer">
+          <span>Weddings</span>
+          <span className="dot" aria-hidden="true">·</span>
+          <span>Corporate</span>
+          <span className="dot" aria-hidden="true">·</span>
+          <span>Private Events</span>
+        </footer>
       </section>
     </main>
   );

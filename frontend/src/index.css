@@ -5,23 +5,26 @@
 }
 
 :root {
-  color-scheme: light;
-  --bg: #f6f5f2;
-  --surface: #ffffff;
-  --border: #e5e3de;
-  --border-focus: #18181b;
-  --text: #18181b;
-  --muted: #666560;
-  --placeholder: #a09f9a;
-  --button-bg: #18181b;
-  --button-hover: #2d2d32;
-  --button-text: #ffffff;
-  --success-bg: #f0f9f4;
-  --success-border: #b7e1c7;
-  --success-text: #14532d;
-  --error-bg: #fef2f2;
-  --error-border: #f5c2c2;
-  --error-text: #881b1b;
+  color-scheme: dark;
+  --bg: #09090d;
+  --surface: rgba(20, 20, 27, 0.76);
+  --input-bg: rgba(255, 255, 255, 0.035);
+  --input-bg-hover: rgba(255, 255, 255, 0.055);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-hover: rgba(255, 255, 255, 0.18);
+  --border-focus: #e5c17b;
+  --accent: #e5c17b;
+  --accent-strong: #d4a656;
+  --text: #f5f4f0;
+  --muted: #a1a1aa;
+  --placeholder: #63636e;
+  --button-text: #111115;
+  --success-bg: rgba(20, 83, 45, 0.25);
+  --success-border: rgba(74, 222, 128, 0.3);
+  --success-text: #bbf7d0;
+  --error-bg: rgba(127, 29, 29, 0.28);
+  --error-border: rgba(248, 113, 113, 0.32);
+  --error-text: #fecaca;
 }
 
 html,
@@ -32,8 +35,9 @@ body,
 }
 
 body {
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   background-color: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
 }
