@@ -17,8 +17,8 @@ services:
 
   backend:
     build:
-      context: .
-      dockerfile: go-backend/Dockerfile
+      context: ./go-backend
+      dockerfile: Dockerfile
     environment:
       DATABASE_URL: postgres://photobooth:photobooth@db:5432/photobooths?sslmode=disable
       ALLOWED_ORIGINS: http://localhost:5173
@@ -30,8 +30,8 @@ services:
 
   frontend:
     build:
-      context: .
-      dockerfile: frontend/Dockerfile
+      context: ./frontend
+      dockerfile: Dockerfile
       args:
         VITE_API_URL: http://localhost:8080
     ports:
