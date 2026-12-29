@@ -42,8 +42,7 @@ function App() {
 
       if (!response.ok) {
         const message =
-          data?.error ||
-          "Could not submit your details. Please check your information and try again.";
+          data?.error || "Could not submit your details. Please try again.";
         setStatus({ type: "error", message });
         return;
       }
@@ -56,7 +55,7 @@ function App() {
     } catch {
       setStatus({
         type: "error",
-        message: "Unable to reach the server. Please make sure the backend is running and try again.",
+        message: "Unable to reach the server.",
       });
     } finally {
       setSubmitting(false);
@@ -90,7 +89,8 @@ function App() {
             Get in touch
           </h1>
           <p className="subtitle">
-            Leave your details and we&apos;ll reach out about your upcoming event.
+            Leave your details and we&apos;ll reach out about your upcoming
+            event.
           </p>
         </header>
 
@@ -160,9 +160,13 @@ function App() {
 
         <footer className="card-footer">
           <span>Weddings</span>
-          <span className="dot" aria-hidden="true">·</span>
+          <span className="dot" aria-hidden="true">
+            ·
+          </span>
           <span>Corporate</span>
-          <span className="dot" aria-hidden="true">·</span>
+          <span className="dot" aria-hidden="true">
+            ·
+          </span>
           <span>Private Events</span>
         </footer>
       </section>
