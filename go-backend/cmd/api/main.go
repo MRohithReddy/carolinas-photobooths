@@ -58,10 +58,15 @@ func main() {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
-	r.GET("/api/contact", handler.GetContacts)
-	r.POST("/api/contact", handler.CreateContact)
-	r.PUT("/api/contact/:id", handler.UpdateContact)
-	r.DELETE("/api/contact/:id", handler.DeleteContact)
+	rateLimiter := middleware.NewRateLimiter(5, time.Minute)
+	api := r.Group("/api")
+	api.Use(rateLimiter.Middleware())
+	{
+		api.GET("/contact", handler.GetContacts)
+		api.POST("/contact", handler.CreateContact)
+		api.PUT("/contact/:id", handler.UpdateContact)
+		api.DELETE("/contact/:id", handler.DeleteContact)
+	}
 
 	port := os.Getenv("PORT")
 	if port == "" {

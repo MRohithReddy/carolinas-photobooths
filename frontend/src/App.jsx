@@ -1,13 +1,74 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./App.css";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 const INITIAL_FORM = { name: "", email: "", phone: "" };
+const SUBMIT_COOLDOWN_SECONDS = 60;
+const COOLDOWN_STORAGE_KEY = "contactSubmitCooldownUntil";
+
+function getStoredCooldownUntil() {
+  try {
+    const raw = window.localStorage.getItem(COOLDOWN_STORAGE_KEY);
+    const until = Number(raw);
+    if (Number.isFinite(until) && until > Date.now()) {
+      return until;
+    }
+    window.localStorage.removeItem(COOLDOWN_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors (e.g. private browsing restrictions).
+  }
+  return 0;
+}
+
+function getRemainingSeconds(until) {
+  if (!until) return 0;
+  return Math.max(0, Math.ceil((until - Date.now()) / 1000));
+}
 
 function App() {
   const [form, setForm] = useState(INITIAL_FORM);
   const [submitting, setSubmitting] = useState(false);
+  const [cooldownUntil, setCooldownUntil] = useState(getStoredCooldownUntil);
+  const [cooldownSeconds, setCooldownSeconds] = useState(() =>
+    getRemainingSeconds(getStoredCooldownUntil())
+  );
   const [status, setStatus] = useState(null); // { type: "success" | "error", message: string }
+
+  useEffect(() => {
+    if (!cooldownUntil) {
+      setCooldownSeconds(0);
+      return undefined;
+    }
+
+    const updateRemaining = () => {
+      const remaining = getRemainingSeconds(cooldownUntil);
+      setCooldownSeconds(remaining);
+      if (remaining === 0) {
+        setCooldownUntil(0);
+        try {
+          window.localStorage.removeItem(COOLDOWN_STORAGE_KEY);
+        } catch {
+          // Ignore storage errors.
+        }
+      }
+    };
+
+    updateRemaining();
+    const timerId = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(timerId);
+  }, [cooldownUntil]);
+
+  function startCooldown(seconds = SUBMIT_COOLDOWN_SECONDS) {
+    const safeSeconds = Math.max(1, Math.ceil(seconds));
+    const until = Date.now() + safeSeconds * 1000;
+    setCooldownUntil(until);
+    setCooldownSeconds(safeSeconds);
+    try {
+      window.localStorage.setItem(COOLDOWN_STORAGE_KEY, String(until));
+    } catch {
+      // Ignore storage errors.
+    }
+  }
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -17,6 +78,8 @@ function App() {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (submitting || cooldownSeconds > 0) return;
+
     setSubmitting(true);
     setStatus(null);
 
@@ -41,6 +104,17 @@ function App() {
       }
 
       if (!response.ok) {
+        if (response.status === 429) {
+          const retryAfter = Number.parseInt(
+            response.headers.get("Retry-After") || "",
+            10
+          );
+          startCooldown(
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? retryAfter
+              : SUBMIT_COOLDOWN_SECONDS
+          );
+        }
         const message =
           data?.error || "Could not submit your details. Please try again.";
         setStatus({ type: "error", message });
@@ -52,6 +126,7 @@ function App() {
         message: `Thanks, ${data.name}. We received your details and will be in touch soon.`,
       });
       setForm(INITIAL_FORM);
+      startCooldown(SUBMIT_COOLDOWN_SECONDS);
     } catch {
       setStatus({
         type: "error",
@@ -146,12 +221,18 @@ function App() {
             </p>
           )}
 
-          <button className="submit" type="submit" disabled={submitting}>
+          <button
+            className="submit"
+            type="submit"
+            disabled={submitting || cooldownSeconds > 0}
+          >
             {submitting ? (
               <>
                 <span className="spinner" aria-hidden="true" />
                 Sending…
               </>
+            ) : cooldownSeconds > 0 ? (
+              `Request Availability (${cooldownSeconds}s)`
             ) : (
               "Request Availability"
             )}
