@@ -15,7 +15,7 @@ func assertCORSHeaders(t *testing.T, h http.Header, wantOrigin string) {
 	checks := map[string]string{
 		"Access-Control-Allow-Origin":  wantOrigin,
 		"Vary":                         "Origin",
-		"Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+		"Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
 		"Access-Control-Allow-Headers": "Content-Type",
 	}
 	for k, want := range checks {
@@ -104,7 +104,7 @@ func TestCORS_OptionsPreflightDisallowedOrigin(t *testing.T) {
 }
 
 func TestCORS_AllowsMethodsForAllowedOrigin(t *testing.T) {
-	methods := []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete}
+	methods := []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 	origin := "https://carolinasphotobooths.com"
 
 	for _, method := range methods {
