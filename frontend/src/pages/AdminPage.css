@@ -4,7 +4,7 @@
 }
 
 .admin-card {
-  max-width: 1040px;
+  max-width: 1180px;
   padding: 2.15rem 2.25rem 1.6rem;
 }
 
@@ -117,7 +117,7 @@
   width: 100%;
   border-collapse: collapse;
   font-size: 0.9rem;
-  min-width: 580px;
+  min-width: 720px;
 }
 
 .admin-table thead {
@@ -179,6 +179,152 @@
 .admin-phone-cell {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.admin-col-status {
+  width: 148px;
+  white-space: nowrap;
+}
+
+.admin-col-actions {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.admin-row-completed {
+  background: rgba(20, 83, 45, 0.1);
+}
+
+.admin-row-completed:hover {
+  background: rgba(20, 83, 45, 0.16) !important;
+}
+
+.admin-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+
+.admin-status-select {
+  width: 126px;
+  padding: 0.38rem 0.62rem;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--text);
+  background: #16161e;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  outline: none;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.admin-status-select:hover:not(:disabled) {
+  border-color: var(--border-hover);
+}
+
+.admin-status-select:focus-visible {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px rgba(229, 193, 123, 0.16);
+}
+
+.admin-status-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.admin-status-select option {
+  background: #16161e;
+  color: var(--text);
+}
+
+.admin-status-new {
+  color: #d4d4dc;
+  border-color: var(--border);
+}
+
+.admin-status-confirmed {
+  color: var(--accent);
+  background: rgba(229, 193, 123, 0.1);
+  border-color: rgba(229, 193, 123, 0.42);
+}
+
+.admin-status-completed {
+  color: var(--success-text);
+  background: var(--success-bg);
+  border-color: var(--success-border);
+}
+
+.admin-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.admin-icon-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.admin-icon-btn:hover:not(:disabled) {
+  color: var(--error-text);
+  background: var(--error-bg);
+  border-color: var(--error-border);
+}
+
+.admin-icon-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.admin-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.admin-delete-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.admin-btn-danger {
+  padding: 0.36rem 0.62rem;
+  font-size: 0.78rem;
+  color: var(--error-text);
+  background: var(--error-bg);
+  border-color: var(--error-border);
+}
+
+.admin-btn-danger:hover:not(:disabled) {
+  background: rgba(153, 27, 27, 0.42);
+  border-color: rgba(248, 113, 113, 0.5);
+}
+
+.admin-btn-cancel {
+  padding: 0.36rem 0.58rem;
+  font-size: 0.78rem;
 }
 
 .admin-state {

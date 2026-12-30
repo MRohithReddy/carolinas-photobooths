@@ -41,6 +41,9 @@ func (f *fakeService) CreateCustomer(_ context.Context, c Customer) (Customer, e
 	}
 	c.ID = f.nextID
 	f.nextID++
+	if c.Status == "" {
+		c.Status = StatusNew
+	}
 	f.customers = append(f.customers, c)
 	return c, nil
 }
@@ -117,8 +120,22 @@ func (f *fakeService) UpdateCustomer(_ context.Context, id int, c Customer) (Cus
 		}
 	}
 	c.ID = id
+	c.Status = f.customers[idx].Status
 	f.customers[idx] = c
 	return c, nil
+}
+
+func (f *fakeService) UpdateCustomerStatus(_ context.Context, id int, status string) (Customer, error) {
+	if f.err != nil {
+		return Customer{}, f.err
+	}
+	for i, existing := range f.customers {
+		if existing.ID == id {
+			f.customers[i].Status = status
+			return f.customers[i], nil
+		}
+	}
+	return Customer{}, ErrNotFound
 }
 
 func (f *fakeService) DeleteCustomer(_ context.Context, id int) error {
@@ -144,6 +161,8 @@ func setupTestRouter() (*gin.Engine, *fakeService) {
 	r.PUT("/api/contact/:id", h.UpdateContact)
 	r.DELETE("/api/contact/:id", h.DeleteContact)
 	r.GET("/api/admin/contacts", h.GetAdminContacts)
+	r.PATCH("/api/admin/contacts/:id", h.PatchAdminContactStatus)
+	r.DELETE("/api/admin/contacts/:id", h.DeleteContact)
 	return r, svc
 }
 
@@ -624,6 +643,8 @@ func TestHandlers_InternalServerError(t *testing.T) {
 	}{
 		{name: "GET", method: http.MethodGet, path: "/api/contact"},
 		{name: "GET admin", method: http.MethodGet, path: "/api/admin/contacts"},
+		{name: "PATCH admin status", method: http.MethodPatch, path: "/api/admin/contacts/1", body: `{"status":"confirmed"}`},
+		{name: "DELETE admin", method: http.MethodDelete, path: "/api/admin/contacts/1"},
 		{name: "POST", method: http.MethodPost, path: "/api/contact", body: validBody},
 		{name: "PUT", method: http.MethodPut, path: "/api/contact/1", body: validBody},
 		{name: "DELETE", method: http.MethodDelete, path: "/api/contact/1"},
@@ -848,5 +869,88 @@ func TestGetAdminContacts_InvalidParams(t *testing.T) {
 				t.Fatalf("expected non-empty error field, got %v", resp)
 			}
 		})
+	}
+}
+
+func TestPatchAdminContactStatus_Transitions(t *testing.T) {
+	r, svc := setupTestRouter()
+	seedCustomers(t, svc, 1)
+
+	for _, nextStatus := range []string{StatusConfirmed, StatusCompleted, StatusNew} {
+		t.Run(nextStatus, func(t *testing.T) {
+			body := fmt.Sprintf(`{"status":%q}`, nextStatus)
+			req := httptest.NewRequest(http.MethodPatch, "/api/admin/contacts/1", bytes.NewBufferString(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected status %d, got %d (body: %s)", http.StatusOK, w.Code, w.Body.String())
+			}
+
+			var updated Customer
+			if err := json.Unmarshal(w.Body.Bytes(), &updated); err != nil {
+				t.Fatalf("unmarshal response: %v", err)
+			}
+			if updated.Status != nextStatus {
+				t.Fatalf("expected status %q, got %q", nextStatus, updated.Status)
+			}
+		})
+	}
+}
+
+func TestPatchAdminContactStatus_Errors(t *testing.T) {
+	tests := []struct {
+		name       string
+		path       string
+		body       string
+		wantStatus int
+	}{
+		{name: "invalid id", path: "/api/admin/contacts/abc", body: `{"status":"confirmed"}`, wantStatus: http.StatusBadRequest},
+		{name: "empty object", path: "/api/admin/contacts/1", body: `{}`, wantStatus: http.StatusBadRequest},
+		{name: "empty status", path: "/api/admin/contacts/1", body: `{"status":""}`, wantStatus: http.StatusBadRequest},
+		{name: "invalid status value", path: "/api/admin/contacts/1", body: `{"status":"pending"}`, wantStatus: http.StatusBadRequest},
+		{name: "malformed json", path: "/api/admin/contacts/1", body: `{bad`, wantStatus: http.StatusBadRequest},
+		{name: "wrong type", path: "/api/admin/contacts/1", body: `{"status":123}`, wantStatus: http.StatusBadRequest},
+		{name: "not found", path: "/api/admin/contacts/42", body: `{"status":"completed"}`, wantStatus: http.StatusNotFound},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _ := setupTestRouter()
+
+			req := httptest.NewRequest(http.MethodPatch, tc.path, bytes.NewBufferString(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			if w.Code != tc.wantStatus {
+				t.Fatalf("expected status %d, got %d (body: %s)", tc.wantStatus, w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestDeleteAdminContact(t *testing.T) {
+	r, svc := setupTestRouter()
+	seedCustomers(t, svc, 2)
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/admin/contacts/1", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("expected status %d, got %d (body: %s)", http.StatusNoContent, w.Code, w.Body.String())
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/admin/contacts", nil)
+	getW := httptest.NewRecorder()
+	r.ServeHTTP(getW, getReq)
+	var resp PaginatedCustomers
+	if err := json.Unmarshal(getW.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal GET response: %v", err)
+	}
+	if resp.Total != 1 || len(resp.Data) != 1 || resp.Data[0].ID != 2 {
+		t.Fatalf("expected only customer 2 remaining, got %+v", resp)
 	}
 }

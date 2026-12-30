@@ -88,6 +88,27 @@ func (h *Handler) UpdateContact(c *gin.Context) {
 	c.JSON(http.StatusOK, updated)
 }
 
+func (h *Handler) PatchAdminContactStatus(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+
+	var input CustomerStatusUpdate
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "status must be one of new, confirmed, or completed."})
+		return
+	}
+
+	updated, err := h.service.UpdateCustomerStatus(c.Request.Context(), id, input.Status)
+	if err != nil {
+		respondServiceError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, updated)
+}
+
 func (h *Handler) DeleteContact(c *gin.Context) {
 	id, ok := parseID(c)
 	if !ok {

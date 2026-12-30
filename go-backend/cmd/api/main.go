@@ -78,6 +78,8 @@ func main() {
 		admin.Use(adminRateLimiter.Middleware())
 		{
 			admin.GET("/contacts", handler.GetAdminContacts)
+			admin.PATCH("/contacts/:id", handler.PatchAdminContactStatus)
+			admin.DELETE("/contacts/:id", handler.DeleteContact)
 		}
 	}
 

@@ -4,6 +4,11 @@ import "./AdminPage.css";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
+const STATUS_OPTIONS = [
+  { value: "new", label: "New" },
+  { value: "confirmed", label: "Confirmed" },
+  { value: "completed", label: "Completed" },
+];
 const DEFAULT_PAGE = 1;
 const DEFAULT_PAGE_SIZE = 10;
 
@@ -31,6 +36,8 @@ function AdminPage({ onNavigate }) {
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [busyIds, setBusyIds] = useState(() => new Set());
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -103,7 +110,90 @@ function AdminPage({ onNavigate }) {
   }
 
   function handleRefresh() {
+    setConfirmDeleteId(null);
     setRefreshTick((tick) => tick + 1);
+  }
+
+  function setRowBusy(id, isBusy) {
+    setBusyIds((prev) => {
+      const next = new Set(prev);
+      if (isBusy) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  async function handleStatusChange(customer, nextStatus) {
+    if (busyIds.has(customer.id) || customer.status === nextStatus) return;
+
+    setError(null);
+    setRowBusy(customer.id, true);
+
+    try {
+      const response = await fetch(
+        `${API_BASE}/api/admin/contacts/${customer.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: nextStatus }),
+        }
+      );
+
+      let payload = null;
+      try {
+        payload = await response.json();
+      } catch {
+        payload = null;
+      }
+
+      if (!response.ok) {
+        setError(payload?.error || "Failed to update customer status.");
+        return;
+      }
+
+      setRows((prev) =>
+        prev.map((row) => (row.id === customer.id ? payload : row))
+      );
+    } catch {
+      setError("Unable to reach the server.");
+    } finally {
+      setRowBusy(customer.id, false);
+    }
+  }
+
+  async function handleDelete(customer) {
+    if (busyIds.has(customer.id)) return;
+
+    setError(null);
+    setRowBusy(customer.id, true);
+
+    try {
+      const response = await fetch(
+        `${API_BASE}/api/admin/contacts/${customer.id}`,
+        { method: "DELETE" }
+      );
+
+      if (!response.ok && response.status !== 204) {
+        let payload = null;
+        try {
+          payload = await response.json();
+        } catch {
+          payload = null;
+        }
+        setError(payload?.error || "Failed to delete customer record.");
+        return;
+      }
+
+      setConfirmDeleteId(null);
+      setRefreshTick((tick) => tick + 1);
+    } catch {
+      setError("Unable to reach the server.");
+    } finally {
+      setRowBusy(customer.id, false);
+    }
   }
 
   function handleBackClick(event) {
@@ -202,28 +292,112 @@ function AdminPage({ onNavigate }) {
                   <th scope="col">Name</th>
                   <th scope="col">Email</th>
                   <th scope="col">Phone</th>
+                  <th scope="col" className="admin-col-status">
+                    Status
+                  </th>
+                  <th scope="col" className="admin-col-actions">
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((customer) => (
-                  <tr key={customer.id}>
-                    <td className="admin-col-id">{customer.id}</td>
-                    <td className="admin-name-cell">{customer.name}</td>
-                    <td>
-                      <a
-                        className="admin-link"
-                        href={`mailto:${customer.email}`}
-                      >
-                        {customer.email}
-                      </a>
-                    </td>
-                    <td className="admin-phone-cell">
-                      <a className="admin-link" href={`tel:${customer.phone}`}>
-                        {customer.phone}
-                      </a>
-                    </td>
-                  </tr>
-                ))}
+                {rows.map((customer) => {
+                  const isBusy = busyIds.has(customer.id);
+                  const isConfirmingDelete = confirmDeleteId === customer.id;
+                  const statusValue = customer.status || "new";
+                  return (
+                    <tr
+                      key={customer.id}
+                      className={
+                        statusValue === "completed"
+                          ? "admin-row-completed"
+                          : undefined
+                      }
+                    >
+                      <td className="admin-col-id">{customer.id}</td>
+                      <td className="admin-name-cell">{customer.name}</td>
+                      <td>
+                        <a
+                          className="admin-link"
+                          href={`mailto:${customer.email}`}
+                        >
+                          {customer.email}
+                        </a>
+                      </td>
+                      <td className="admin-phone-cell">
+                        <a className="admin-link" href={`tel:${customer.phone}`}>
+                          {customer.phone}
+                        </a>
+                      </td>
+                      <td className="admin-col-status">
+                        <select
+                          className={`admin-status-select admin-status-${statusValue}`}
+                          aria-label={`Status for ${customer.name}`}
+                          value={statusValue}
+                          onChange={(event) =>
+                            handleStatusChange(customer, event.target.value)
+                          }
+                          disabled={isBusy}
+                        >
+                          {STATUS_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="admin-col-actions">
+                        <div className="admin-row-actions">
+                          {isConfirmingDelete ? (
+                            <div className="admin-delete-confirm">
+                              <button
+                                type="button"
+                                className="admin-btn admin-btn-danger"
+                                onClick={() => handleDelete(customer)}
+                                disabled={isBusy}
+                              >
+                                {isBusy ? "Deleting…" : "Confirm"}
+                              </button>
+                              <button
+                                type="button"
+                                className="admin-btn admin-btn-cancel"
+                                onClick={() => setConfirmDeleteId(null)}
+                                disabled={isBusy}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="admin-icon-btn"
+                              onClick={() => setConfirmDeleteId(customer.id)}
+                              disabled={isBusy}
+                              aria-label={`Delete ${customer.name}`}
+                              title="Delete record"
+                            >
+                              <svg
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.8"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M3 6h18" />
+                                <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+                                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                                <path d="M10 11v6" />
+                                <path d="M14 11v6" />
+                              </svg>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
