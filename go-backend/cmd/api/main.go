@@ -58,14 +58,27 @@ func main() {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
-	rateLimiter := middleware.NewRateLimiter(5, time.Minute)
+	contactRateLimiter := middleware.NewRateLimiter(5, time.Minute)
+	adminRateLimiter := middleware.NewRateLimiter(60, time.Minute)
+
 	api := r.Group("/api")
-	api.Use(rateLimiter.Middleware())
 	{
-		api.GET("/contact", handler.GetContacts)
-		api.POST("/contact", handler.CreateContact)
-		api.PUT("/contact/:id", handler.UpdateContact)
-		api.DELETE("/contact/:id", handler.DeleteContact)
+		contact := api.Group("/contact")
+		contact.Use(contactRateLimiter.Middleware())
+		{
+			contact.GET("", handler.GetContacts)
+			contact.POST("", handler.CreateContact)
+			contact.PUT("/:id", handler.UpdateContact)
+			contact.DELETE("/:id", handler.DeleteContact)
+		}
+
+		// Admin endpoints are grouped separately so OAuth 2.0 auth middleware
+		// can be attached here in the next step without affecting public forms.
+		admin := api.Group("/admin")
+		admin.Use(adminRateLimiter.Middleware())
+		{
+			admin.GET("/contacts", handler.GetAdminContacts)
+		}
 	}
 
 	port := os.Getenv("PORT")

@@ -24,6 +24,7 @@ var (
 type CustomerService interface {
 	CreateCustomer(ctx context.Context, c Customer) (Customer, error)
 	GetCustomers(ctx context.Context) ([]Customer, error)
+	GetCustomersPaginated(ctx context.Context, page, pageSize int) (PaginatedCustomers, error)
 	UpdateCustomer(ctx context.Context, id int, c Customer) (Customer, error)
 	DeleteCustomer(ctx context.Context, id int) error
 }
@@ -86,6 +87,51 @@ func (s *Service) GetCustomers(ctx context.Context) ([]Customer, error) {
 		return nil, err
 	}
 	return customers, nil
+}
+
+func (s *Service) GetCustomersPaginated(ctx context.Context, page, pageSize int) (PaginatedCustomers, error) {
+	var total int
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM customers`).Scan(&total); err != nil {
+		return PaginatedCustomers{}, err
+	}
+
+	totalPages := 0
+	if total > 0 {
+		totalPages = (total + pageSize - 1) / pageSize
+	}
+
+	offset := (page - 1) * pageSize
+	const query = `
+SELECT id, name, email, phone
+FROM customers
+ORDER BY id DESC
+LIMIT $1 OFFSET $2
+`
+	rows, err := s.pool.Query(ctx, query, pageSize, offset)
+	if err != nil {
+		return PaginatedCustomers{}, err
+	}
+	defer rows.Close()
+
+	customers := []Customer{}
+	for rows.Next() {
+		var c Customer
+		if err := rows.Scan(&c.ID, &c.Name, &c.Email, &c.Phone); err != nil {
+			return PaginatedCustomers{}, err
+		}
+		customers = append(customers, c)
+	}
+	if err := rows.Err(); err != nil {
+		return PaginatedCustomers{}, err
+	}
+
+	return PaginatedCustomers{
+		Data:       customers,
+		Page:       page,
+		PageSize:   pageSize,
+		Total:      total,
+		TotalPages: totalPages,
+	}, nil
 }
 
 func (s *Service) UpdateCustomer(ctx context.Context, id int, c Customer) (Customer, error) {

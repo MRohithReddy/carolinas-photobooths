@@ -7,3 +7,11 @@ type Customer struct {
 	Phone string `json:"phone" binding:"required"`
 }
 
+type PaginatedCustomers struct {
+	Data       []Customer `json:"data"`
+	Page       int        `json:"page"`
+	PageSize   int        `json:"pageSize"`
+	Total      int        `json:"total"`
+	TotalPages int        `json:"totalPages"`
+}
+
